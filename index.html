@@ -134,6 +134,21 @@
       font-size: 0.8rem;
       cursor: pointer;
     }
+    button.retry-btn {
+      background: rgba(244, 67, 54, 0.2);
+      color: #ff8a80;
+      border: 1px solid var(--error);
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      margin-left: 8px;
+    }
+    button.retry-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
     .status-bar {
       font-size: 0.9rem;
       padding: 10px 12px;
@@ -164,6 +179,10 @@
       border: 1px solid transparent;
     }
     .block-item.playing { border-color: var(--accent); background: #232842; }
+    .block-right {
+      display: flex;
+      align-items: center;
+    }
     .badge {
       font-size: 0.75rem;
       padding: 3px 8px;
@@ -288,6 +307,7 @@
     let blocks = [];
     let currentPlayingIndex = -1;
     let currentProgramTitle = 'gekiyaku_radio';
+    let currentMood = '劇薬病理医ラジオ風';
     let isPipelineRunning = false;
     let wakeLock = null;
 
@@ -388,10 +408,97 @@
         else if (b.status === 'done') { badgeText = '再生済'; badgeClass += ' ready'; }
         else if (b.status === 'error') { badgeText = 'エラー'; badgeClass += ' error'; }
 
-        div.innerHTML = `<span>${b.title}</span><span class="${badgeClass}">${badgeText}</span>`;
+        const titleSpan = document.createElement('span');
+        titleSpan.textContent = b.title;
+
+        const rightDiv = document.createElement('div');
+        rightDiv.className = 'block-right';
+
+        const badgeSpan = document.createElement('span');
+        badgeSpan.className = badgeClass;
+        badgeSpan.textContent = badgeText;
+        rightDiv.appendChild(badgeSpan);
+
+        // エラー時のみ「再生成」ボタンを表示
+        if (b.status === 'error') {
+          const retryBtn = document.createElement('button');
+          retryBtn.type = 'button';
+          retryBtn.className = 'retry-btn';
+          retryBtn.textContent = '再生成';
+          retryBtn.disabled = isPipelineRunning;
+          retryBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            retryBlockAudio(idx);
+          });
+          rightDiv.appendChild(retryBtn);
+        }
+
+        div.appendChild(titleSpan);
+        div.appendChild(rightDiv);
         div.addEventListener('click', () => { if (b.audioUrl) playBlock(idx); });
         blockListEl.appendChild(div);
       });
+    }
+
+    // --- 1パート分の音声生成（初回・再生成で共通利用） ---
+    async function generateSingleBlockAudio(index) {
+      const passcode = passcodeInput.value.trim();
+      const ttsModel = ttsModelInput.value.trim();
+
+      blocks[index].status = 'generating';
+      renderBlocks();
+      updateDownloadButton();
+
+      const audioRes = await callGas({
+        action: 'generate_audio',
+        passcode,
+        ttsModel,
+        scriptText: blocks[index].script,
+        mood: currentMood
+      });
+
+      const bytes = base64ToUint8Array(audioRes.audioBase64);
+      const mimeType = (audioRes.mimeType || '').toLowerCase();
+      let pcmBytes, audioBlob;
+
+      if (mimeType.includes('wav')) {
+        pcmBytes = extractPcmFromWav(bytes);
+        audioBlob = new Blob([bytes], { type: 'audio/wav' });
+      } else {
+        pcmBytes = bytes;
+        audioBlob = pcmToWavBlob(pcmBytes, SAMPLE_RATE, 1, 16);
+      }
+
+      if (blocks[index].audioUrl) URL.revokeObjectURL(blocks[index].audioUrl);
+      blocks[index].audioUrl = URL.createObjectURL(audioBlob);
+      blocks[index].pcmBytes = pcmBytes;
+      blocks[index].status = 'ready';
+      renderBlocks();
+      updateDownloadButton();
+    }
+
+    // --- エラーになったパートの個別再生成 ---
+    async function retryBlockAudio(index) {
+      if (isPipelineRunning || !blocks[index]) return;
+
+      isPipelineRunning = true;
+      generateBtn.disabled = true;
+      setStatus(`再生成中：${blocks[index].title}...`);
+
+      try {
+        await generateSingleBlockAudio(index);
+        setStatus(`再生成が完了しました：${blocks[index].title}`);
+      } catch (e) {
+        console.error(e);
+        blocks[index].status = 'error';
+        renderBlocks();
+        setStatus(`${blocks[index].title} 再生成エラー: ${e.message}`);
+      } finally {
+        isPipelineRunning = false;
+        generateBtn.disabled = false;
+        renderBlocks();
+        updateDownloadButton();
+      }
     }
 
     function updateDownloadButton() {
@@ -510,6 +617,8 @@
         if (blocks[nextIdx].audioUrl) {
           setStatus(`再生中：${blocks[nextIdx].title}`);
           playBlock(nextIdx);
+        } else if (blocks[nextIdx].status === 'error') {
+          setStatus(`${blocks[nextIdx].title} がエラーのため停止しました。「再生成」を押してください。`);
         }
       } else {
         setStatus('番組の再生が完了しました');
@@ -532,7 +641,7 @@
       const gasUrl = gasUrlInput.value.trim();
       const passcode = passcodeInput.value.trim();
       const theme = themeInput.value.trim();
-      const mood = moodInput.value.trim() || '劇薬病理医ラジオ風';
+      currentMood = moodInput.value.trim() || '劇薬病理医ラジオ風';
 
       if (!gasUrl || !passcode) {
         alert('先に「設定」からGAS URLとパスコードを入力・保存してください。');
@@ -559,14 +668,13 @@
           action: 'generate_script',
           passcode,
           theme,
-          mood,
+          mood: currentMood,
           includeDraft: includeDraftInput.checked,
           textModel: textModelInput.value.trim()
         });
 
         currentProgramTitle = scriptRes.programTitle || theme || 'gekiyaku_radio';
 
-        // 参照した元記事一覧を表示
         if (scriptRes.referencedArticles && scriptRes.referencedArticles.length > 0) {
           refList.innerHTML = scriptRes.referencedArticles
             .map(a => `<li>[${a.categoryLabel}] ${a.title}</li>`)
@@ -586,36 +694,9 @@
         updateDownloadButton();
 
         for (let i = 0; i < blocks.length; i++) {
-          blocks[i].status = 'generating';
-          renderBlocks();
           setStatus(`② 音声を生成中 (${i + 1}/${blocks.length})：${blocks[i].title}`);
-
           try {
-            const audioRes = await callGas({
-              action: 'generate_audio',
-              passcode,
-              ttsModel: ttsModelInput.value.trim(),
-              scriptText: blocks[i].script,
-              mood
-            });
-
-            const bytes = base64ToUint8Array(audioRes.audioBase64);
-            const mimeType = (audioRes.mimeType || '').toLowerCase();
-            let pcmBytes, audioBlob;
-
-            if (mimeType.includes('wav')) {
-              pcmBytes = extractPcmFromWav(bytes);
-              audioBlob = new Blob([bytes], { type: 'audio/wav' });
-            } else {
-              pcmBytes = bytes;
-              audioBlob = pcmToWavBlob(pcmBytes, SAMPLE_RATE, 1, 16);
-            }
-
-            blocks[i].audioUrl = URL.createObjectURL(audioBlob);
-            blocks[i].pcmBytes = pcmBytes;
-            blocks[i].status = 'ready';
-            renderBlocks();
-            updateDownloadButton();
+            await generateSingleBlockAudio(i);
 
             if (i === 0) {
               setStatus(`再生中：${blocks[0].title}（裏で続きを生成中...）`);
@@ -630,7 +711,10 @@
           }
         }
 
-        if (currentPlayingIndex >= 0 && blocks[currentPlayingIndex].status === 'playing') {
+        const errCount = blocks.filter(b => b.status === 'error').length;
+        if (errCount > 0) {
+          setStatus(`生成完了（${errCount}パートがエラー）。エラー行の「再生成」を押してください。`);
+        } else if (currentPlayingIndex >= 0 && blocks[currentPlayingIndex].status === 'playing') {
           setStatus(`全パート完了！ 再生中：${blocks[currentPlayingIndex].title}`);
         }
       } catch (err) {
@@ -640,6 +724,7 @@
         stopBackgroundKeepAlive();
         isPipelineRunning = false;
         generateBtn.disabled = false;
+        renderBlocks();
         updateDownloadButton();
       }
     });
