@@ -51,7 +51,7 @@
       margin-bottom: 6px;
       font-weight: 600;
     }
-    input[type="text"], input[type="password"], input[type="url"], textarea {
+    input[type="text"], input[type="password"], textarea {
       width: 100%;
       background: var(--surface-2);
       border: 1px solid #3a3a4a;
@@ -67,12 +67,12 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      margin-bottom: 14px;
-      font-size: 0.9rem;
-      color: var(--text);
+      margin: 10px 0 12px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
       cursor: pointer;
     }
-    .checkbox-row input { width: 18px; height: 18px; margin: 0; }
+    .checkbox-row input { width: 16px; height: 16px; margin: 0; }
     .chips {
       display: flex;
       flex-wrap: wrap;
@@ -145,10 +145,7 @@
       cursor: pointer;
       margin-left: 8px;
     }
-    button.retry-btn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
+    button.retry-btn:disabled { opacity: 0.4; cursor: not-allowed; }
     .status-bar {
       font-size: 0.9rem;
       padding: 10px 12px;
@@ -179,10 +176,7 @@
       border: 1px solid transparent;
     }
     .block-item.playing { border-color: var(--accent); background: #232842; }
-    .block-right {
-      display: flex;
-      align-items: center;
-    }
+    .block-right { display: flex; align-items: center; }
     .badge {
       font-size: 0.75rem;
       padding: 3px 8px;
@@ -195,7 +189,7 @@
     .badge.playing { background: var(--accent); color: #fff; }
     .badge.error { background: rgba(244, 67, 54, 0.2); color: var(--error); }
     audio { width: 100%; margin-top: 8px; }
-    details summary { cursor: pointer; font-size: 0.9rem; color: var(--text-muted); user-select: none; }
+    details summary { cursor: pointer; font-size: 0.85rem; color: var(--text-muted); user-select: none; }
     .script-box {
       white-space: pre-wrap;
       font-size: 0.85rem;
@@ -207,43 +201,40 @@
       border-radius: 10px;
       margin-top: 10px;
     }
+    .admin-area {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid #2e2e3a;
+    }
   </style>
 </head>
 <body>
   <h1>
     <span>劇薬病理医 Radio</span>
-    <button class="secondary" id="toggleSettingsBtn">設定</button>
+    <button class="secondary" id="toggleSettingsBtn">パスコード</button>
   </h1>
 
-  <!-- 設定カード -->
+  <!-- パスコード設定カード -->
   <div class="card" id="settingsCard" style="display: none;">
-    <label for="gasUrl">GAS WebアプリURL</label>
-    <input type="url" id="gasUrl" placeholder="https://script.google.com/macros/s/.../exec" />
+    <label for="passcode">パスコード（メンバー限定記事に記載）</label>
+    <input type="password" id="passcode" placeholder="パスコードを入力" />
+    <button class="primary" id="saveSettingsBtn" style="padding: 10px;">保存して閉じる</button>
 
-    <label for="passcode">パスコード</label>
-    <input type="password" id="passcode" placeholder="自分用 or メンバー用パスコード" />
-
-    <label for="textModel">台本生成モデル</label>
-    <input type="text" id="textModel" value="gemini-3.5-flash-lite" />
-
-    <label for="ttsModel">音声合成モデル</label>
-    <input type="text" id="ttsModel" value="gemini-3.8-flash-tts" />
-
-    <div style="display: flex; gap: 8px;">
-      <button class="secondary" id="saveSettingsBtn" style="flex: 1; padding: 10px;">設定を保存</button>
-      <button class="secondary" id="rebuildIndexBtn" style="padding: 10px;">記事カタログ更新</button>
-    </div>
+    <!-- 管理者用メニュー（ゲストは開く必要なし） -->
+    <details class="admin-area">
+      <summary>管理者メニュー</summary>
+      <label class="checkbox-row">
+        <input type="checkbox" id="includeDraft" />
+        <span>下書きフォルダの記事も統合に含める</span>
+      </label>
+      <button class="secondary" id="rebuildIndexBtn" style="width: 100%; padding: 8px;">記事カタログを更新</button>
+    </details>
   </div>
 
   <!-- 入力カード -->
   <div class="card">
-    <label for="theme">番組のテーマ（空欄なら「おまかせ統合」）</label>
+    <label for="theme">番組のテーマ（空欄なら「おまかせ」）</label>
     <input type="text" id="theme" placeholder="例：病理医のキャリア、病院経営の本音、最近の気づき" />
-
-    <label class="checkbox-row">
-      <input type="checkbox" id="includeDraft" />
-      <span>下書きフォルダの記事も統合に含める（自分用パスコード時のみ有効）</span>
-    </label>
 
     <label>番組の雰囲気</label>
     <div class="chips" id="moodChips">
@@ -253,7 +244,7 @@
     </div>
     <textarea id="mood" rows="2"></textarea>
 
-    <button class="primary" id="generateBtn">記事を統合してラジオを生成</button>
+    <button class="primary" id="generateBtn">ラジオ番組を生成して再生</button>
   </div>
 
   <!-- プレイヤー＆進行状況カード -->
@@ -277,14 +268,18 @@
   <audio id="keepAliveAudio" loop playsinline style="display:none;"></audio>
 
   <script>
+    // ==========================================
+    // 固定設定（ここだけ自分のGAS URLに書き換える）
+    // ==========================================
+    const GAS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzySapDV8pinnl6hE_4-XW6GNBdoUJqGPeMeCiyB0NTHcnfjoYPx1lNmOvOcfNwRwtNJw/exec';
+    const TEXT_MODEL = 'gemini-3.5-flash-lite';
+    const TTS_MODEL  = 'gemini-3.8-flash-tts';
+
     const settingsCard = document.getElementById('settingsCard');
     const toggleSettingsBtn = document.getElementById('toggleSettingsBtn');
     const saveSettingsBtn = document.getElementById('saveSettingsBtn');
     const rebuildIndexBtn = document.getElementById('rebuildIndexBtn');
-    const gasUrlInput = document.getElementById('gasUrl');
     const passcodeInput = document.getElementById('passcode');
-    const textModelInput = document.getElementById('textModel');
-    const ttsModelInput = document.getElementById('ttsModel');
 
     const themeInput = document.getElementById('theme');
     const includeDraftInput = document.getElementById('includeDraft');
@@ -312,12 +307,8 @@
     let wakeLock = null;
 
     function init() {
-      gasUrlInput.value = localStorage.getItem('gr_gas_url') || 'https://script.google.com/macros/s/AKfycbzySapDV8pinnl6hE_4-XW6GNBdoUJqGPeMeCiyB0NTHcnfjoYPx1lNmOvOcfNwRwtNJw/exec';
       passcodeInput.value = localStorage.getItem('gr_passcode') || '';
-      textModelInput.value = localStorage.getItem('gr_text_model') || 'gemini-3.5-flash-lite';
-      ttsModelInput.value = localStorage.getItem('gr_tts_model') || 'gemini-3.8-flash-tts';
-
-      if (!gasUrlInput.value || !passcodeInput.value) settingsCard.style.display = 'block';
+      if (!passcodeInput.value) settingsCard.style.display = 'block';
       moodInput.value = document.querySelector('.chip.active').dataset.mood;
 
       const silentPcm = new Uint8Array(SAMPLE_RATE * 2);
@@ -326,8 +317,7 @@
     }
 
     async function callGas(payload) {
-      const url = gasUrlInput.value.trim();
-      const res = await fetch(url, {
+      const res = await fetch(GAS_WEBAPP_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(payload)
@@ -343,32 +333,31 @@
     });
 
     saveSettingsBtn.addEventListener('click', () => {
-      localStorage.setItem('gr_gas_url', gasUrlInput.value.trim());
-      localStorage.setItem('gr_passcode', passcodeInput.value.trim());
-      localStorage.setItem('gr_text_model', textModelInput.value.trim());
-      localStorage.setItem('gr_tts_model', ttsModelInput.value.trim());
+      const code = passcodeInput.value.trim();
+      if (!code) {
+        alert('パスコードを入力してください');
+        return;
+      }
+      localStorage.setItem('gr_passcode', code);
       settingsCard.style.display = 'none';
-      alert('設定を保存しました');
     });
 
     rebuildIndexBtn.addEventListener('click', async () => {
-      if (!gasUrlInput.value.trim() || !passcodeInput.value.trim()) {
-        alert('先にGAS URLと自分用パスコードを入力してください');
+      const code = passcodeInput.value.trim();
+      if (!code) {
+        alert('先に管理者パスコードを入力してください');
         return;
       }
       rebuildIndexBtn.disabled = true;
       rebuildIndexBtn.textContent = '更新中...';
       try {
-        const res = await callGas({
-          action: 'rebuild_index',
-          passcode: passcodeInput.value.trim()
-        });
+        const res = await callGas({ action: 'rebuild_index', passcode: code });
         alert(res.message || '更新完了');
       } catch (e) {
         alert(`更新エラー: ${e.message}`);
       } finally {
         rebuildIndexBtn.disabled = false;
-        rebuildIndexBtn.textContent = '記事カタログ更新';
+        rebuildIndexBtn.textContent = '記事カタログを更新';
       }
     });
 
@@ -419,7 +408,6 @@
         badgeSpan.textContent = badgeText;
         rightDiv.appendChild(badgeSpan);
 
-        // エラー時のみ「再生成」ボタンを表示
         if (b.status === 'error') {
           const retryBtn = document.createElement('button');
           retryBtn.type = 'button';
@@ -440,10 +428,8 @@
       });
     }
 
-    // --- 1パート分の音声生成（初回・再生成で共通利用） ---
     async function generateSingleBlockAudio(index) {
       const passcode = passcodeInput.value.trim();
-      const ttsModel = ttsModelInput.value.trim();
 
       blocks[index].status = 'generating';
       renderBlocks();
@@ -452,7 +438,7 @@
       const audioRes = await callGas({
         action: 'generate_audio',
         passcode,
-        ttsModel,
+        ttsModel: TTS_MODEL,
         scriptText: blocks[index].script,
         mood: currentMood
       });
@@ -477,7 +463,6 @@
       updateDownloadButton();
     }
 
-    // --- エラーになったパートの個別再生成 ---
     async function retryBlockAudio(index) {
       if (isPipelineRunning || !blocks[index]) return;
 
@@ -638,13 +623,12 @@
     }
 
     generateBtn.addEventListener('click', async () => {
-      const gasUrl = gasUrlInput.value.trim();
       const passcode = passcodeInput.value.trim();
       const theme = themeInput.value.trim();
       currentMood = moodInput.value.trim() || '劇薬病理医ラジオ風';
 
-      if (!gasUrl || !passcode) {
-        alert('先に「設定」からGAS URLとパスコードを入力・保存してください。');
+      if (!passcode) {
+        alert('先にパスコードを入力して保存してください。');
         settingsCard.style.display = 'block';
         return;
       }
@@ -663,14 +647,14 @@
       await startBackgroundKeepAlive(theme || '劇薬病理医ラジオ');
 
       try {
-        setStatus('① Google Driveの記事カタログから関連記事を選定＆台本作成中...');
+        setStatus('① 記事カタログから関連記事を選定＆台本作成中...');
         const scriptRes = await callGas({
           action: 'generate_script',
           passcode,
           theme,
           mood: currentMood,
           includeDraft: includeDraftInput.checked,
-          textModel: textModelInput.value.trim()
+          textModel: TEXT_MODEL
         });
 
         currentProgramTitle = scriptRes.programTitle || theme || 'gekiyaku_radio';
