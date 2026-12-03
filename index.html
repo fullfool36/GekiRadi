@@ -312,7 +312,7 @@
     let wakeLock = null;
 
     function init() {
-      gasUrlInput.value = localStorage.getItem('gr_gas_url') || '';
+      gasUrlInput.value = localStorage.getItem('gr_gas_url') || 'https://script.google.com/macros/s/AKfycbzySapDV8pinnl6hE_4-XW6GNBdoUJqGPeMeCiyB0NTHcnfjoYPx1lNmOvOcfNwRwtNJw/exec';
       passcodeInput.value = localStorage.getItem('gr_passcode') || '';
       textModelInput.value = localStorage.getItem('gr_text_model') || 'gemini-3.5-flash-lite';
       ttsModelInput.value = localStorage.getItem('gr_tts_model') || 'gemini-3.8-flash-tts';
