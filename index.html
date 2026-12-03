@@ -220,7 +220,6 @@
     <input type="password" id="passcode" placeholder="パスコードを入力" />
     <button class="primary" id="saveSettingsBtn" style="padding: 10px;">保存して閉じる</button>
 
-    <!-- 管理者用メニュー（ゲストは開く必要なし） -->
     <details class="admin-area">
       <summary>管理者メニュー</summary>
       <label class="checkbox-row">
@@ -236,6 +235,13 @@
     <label for="theme">番組のテーマ（空欄なら「おまかせ」）</label>
     <input type="text" id="theme" placeholder="例：病理医のキャリア、病院経営の本音、最近の気づき" />
 
+    <label>番組の長さ（最大10分）</label>
+    <div class="chips" id="durationChips">
+      <button type="button" class="chip" data-duration="2">2分（サクッと）</button>
+      <button type="button" class="chip active" data-duration="5">5分（標準）</button>
+      <button type="button" class="chip" data-duration="10">10分（じっくり）</button>
+    </div>
+
     <label>番組の雰囲気</label>
     <div class="chips" id="moodChips">
       <button type="button" class="chip active" data-mood="劇薬病理医らしい、専門的かつ少し毒気とユーモアのある深夜ラジオ風。本音トークと鋭いツッコミ。">劇薬・深夜ラジオ風</button>
@@ -244,7 +250,7 @@
     </div>
     <textarea id="mood" rows="2"></textarea>
 
-    <button class="primary" id="generateBtn">ラジオ番組を生成して再生</button>
+    <button class="primary" id="generateBtn">5分番組を生成して再生</button>
   </div>
 
   <!-- プレイヤー＆進行状況カード -->
@@ -271,7 +277,7 @@
     // ==========================================
     // 固定設定（ここだけ自分のGAS URLに書き換える）
     // ==========================================
-    const GAS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzySapDV8pinnl6hE_4-XW6GNBdoUJqGPeMeCiyB0NTHcnfjoYPx1lNmOvOcfNwRwtNJw/exec';
+    const GAS_WEBAPP_URL = 'https://script.google.com/macros/s/ここに自分のGAS_URLを貼る/exec';
     const TEXT_MODEL = 'gemini-3.5-flash-lite';
     const TTS_MODEL  = 'gemini-3.8-flash-tts';
 
@@ -283,8 +289,9 @@
 
     const themeInput = document.getElementById('theme');
     const includeDraftInput = document.getElementById('includeDraft');
+    const durationChips = document.querySelectorAll('#durationChips .chip');
     const moodInput = document.getElementById('mood');
-    const moodChips = document.querySelectorAll('.chip');
+    const moodChips = document.querySelectorAll('#moodChips .chip');
     const generateBtn = document.getElementById('generateBtn');
 
     const playerCard = document.getElementById('playerCard');
@@ -297,8 +304,8 @@
     const scriptBox = document.getElementById('scriptBox');
     const keepAliveAudio = document.getElementById('keepAliveAudio');
 
-    const BLOCK_TITLES = ['1. オープニング', '2. 本編パート1', '3. 本編パート2', '4. エンディング'];
     const SAMPLE_RATE = 24000;
+    let selectedDuration = 5;
     let blocks = [];
     let currentPlayingIndex = -1;
     let currentProgramTitle = 'gekiyaku_radio';
@@ -306,10 +313,25 @@
     let isPipelineRunning = false;
     let wakeLock = null;
 
+    function getBlockTitles(count) {
+      if (count === 2) return ['1. オープニング', '2. 本編・エンディング'];
+      if (count === 3) return ['1. オープニング', '2. 本編', '3. エンディング'];
+      return ['1. オープニング', '2. 本編パート1', '3. 本編パート2', '4. エンディング'];
+    }
+
+    function getClientId() {
+      let id = localStorage.getItem('gr_client_id');
+      if (!id) {
+        id = (crypto.randomUUID ? crypto.randomUUID() : 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2));
+        localStorage.setItem('gr_client_id', id);
+      }
+      return id;
+    }
+
     function init() {
       passcodeInput.value = localStorage.getItem('gr_passcode') || '';
       if (!passcodeInput.value) settingsCard.style.display = 'block';
-      moodInput.value = document.querySelector('.chip.active').dataset.mood;
+      moodInput.value = document.querySelector('#moodChips .chip.active').dataset.mood;
 
       const silentPcm = new Uint8Array(SAMPLE_RATE * 2);
       keepAliveAudio.src = URL.createObjectURL(pcmToWavBlob(silentPcm, SAMPLE_RATE, 1, 16));
@@ -359,6 +381,15 @@
         rebuildIndexBtn.disabled = false;
         rebuildIndexBtn.textContent = '記事カタログを更新';
       }
+    });
+
+    durationChips.forEach(chip => {
+      chip.addEventListener('click', () => {
+        durationChips.forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        selectedDuration = Number(chip.dataset.duration);
+        generateBtn.textContent = `${selectedDuration}分番組を生成して再生`;
+      });
     });
 
     moodChips.forEach(chip => {
@@ -490,7 +521,7 @@
       const readyCount = blocks.filter(b => b.pcmBytes).length;
       if (isPipelineRunning) {
         downloadAllBtn.disabled = true;
-        downloadAllBtn.textContent = `音声生成中... (${readyCount}/${blocks.length || 4} パート完了)`;
+        downloadAllBtn.textContent = `音声生成中... (${readyCount}/${blocks.length || 2} パート完了)`;
       } else if (readyCount > 0) {
         downloadAllBtn.disabled = false;
         downloadAllBtn.textContent = readyCount === blocks.length
@@ -647,17 +678,20 @@
       await startBackgroundKeepAlive(theme || '劇薬病理医ラジオ');
 
       try {
-        setStatus('① 記事カタログから関連記事を選定＆台本作成中...');
+        setStatus(`① 記事カタログから関連記事を選定＆${selectedDuration}分台本を作成中...`);
         const scriptRes = await callGas({
           action: 'generate_script',
           passcode,
+          clientId: getClientId(),
           theme,
+          duration: selectedDuration,
           mood: currentMood,
           includeDraft: includeDraftInput.checked,
           textModel: TEXT_MODEL
         });
 
         currentProgramTitle = scriptRes.programTitle || theme || 'gekiyaku_radio';
+        const titles = getBlockTitles(scriptRes.blocks.length);
 
         if (scriptRes.referencedArticles && scriptRes.referencedArticles.length > 0) {
           refList.innerHTML = scriptRes.referencedArticles
@@ -667,7 +701,7 @@
         }
 
         blocks = scriptRes.blocks.map((text, idx) => ({
-          title: BLOCK_TITLES[idx] || `パート ${idx + 1}`,
+          title: titles[idx] || `パート ${idx + 1}`,
           script: text,
           status: 'waiting',
           audioUrl: null,
@@ -677,13 +711,15 @@
         renderBlocks();
         updateDownloadButton();
 
+        const quotaPrefix = scriptRes.quota ? `（今月残り${scriptRes.quota.remaining}回） ` : '';
+
         for (let i = 0; i < blocks.length; i++) {
-          setStatus(`② 音声を生成中 (${i + 1}/${blocks.length})：${blocks[i].title}`);
+          setStatus(`② ${quotaPrefix}音声を生成中 (${i + 1}/${blocks.length})：${blocks[i].title}`);
           try {
             await generateSingleBlockAudio(i);
 
             if (i === 0) {
-              setStatus(`再生中：${blocks[0].title}（裏で続きを生成中...）`);
+              setStatus(`再生中：${blocks[0].title}${blocks.length > 1 ? '（裏で続きを生成中...）' : ''}`);
               playBlock(0);
             }
             if (i < blocks.length - 1) await sleep(5000);
